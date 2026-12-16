@@ -46,3 +46,32 @@ def bestmove(req: MoveReq):
                 move = line.split()[1]
                 break
         return {"bestmove": move, "scoreType": score_type, "score": score_val}
+
+class ReviewReq(BaseModel):
+    fens: list[str]
+    movetime: int = 160
+
+@app.post("/review")
+def review(req: ReviewReq):
+    results = []
+    with lock:
+        sf.stdin.write("setoption name UCI_LimitStrength value false\n")
+        for fen in req.fens[:90]:
+            sf.stdin.write(f"isready\nposition fen {fen}\ngo movetime {min(req.movetime, 250)}\n")
+            sf.stdin.flush()
+            best = ""
+            score_val = 0
+            while True:
+                line = sf.stdout.readline()
+                if " score cp " in line:
+                    parts = line.split()
+                    score_val = int(parts[parts.index("cp") + 1])
+                elif " score mate " in line:
+                    parts = line.split()
+                    m = int(parts[parts.index("mate") + 1])
+                    score_val = 10000 if m > 0 else -10000
+                if line.startswith("bestmove"):
+                    best = line.split()[1]
+                    break
+            results.append({"bestmove": best, "score": score_val})
+    return {"moves": results}
